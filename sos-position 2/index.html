@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b91c1c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SOS">
+<title>SOS Position</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --red:#b91c1c; --red2:#dc2626; --bg:#0f0f10; --card:#1c1c1f; --line:#2e2e33; --txt:#f4f4f5; --mut:#a1a1aa; --wa:#128c7e; --dc:#5865f2; }
+  * { box-sizing:border-box; min-width:0; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
+  h1 { font-size:18px; margin:0 0 14px; color:var(--mut); font-weight:600; }
+  h2 { font-size:15px; margin:0 0 4px; }
+  #sos { position:relative; display:block; width:100%; aspect-ratio:1/1; max-height:50vh; border:none; border-radius:50%; background:radial-gradient(circle at 50% 40%, var(--red2), var(--red) 70%); color:#fff; font-size:30px; font-weight:800; box-shadow:0 0 0 10px #b91c1c33, 0 10px 40px #0008; cursor:pointer; }
+  #sos:active { transform:scale(.98); }
+  #sos small { display:block; font-size:15px; font-weight:500; opacity:.9; margin-top:6px; }
+  #sos::after { content:''; position:absolute; inset:-10px; border-radius:50%; border:6px solid #dc262680; opacity:0; pointer-events:none; }
+  #sos.busy::after { animation:ring 1.2s ease-out infinite; }
+  @keyframes ring { from { transform:scale(.96); opacity:.9; } to { transform:scale(1.08); opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { #sos.busy::after { animation:none; opacity:.6; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:14px; }
+  #status { font-size:15px; color:var(--mut); margin-top:14px; text-align:center; min-height:1.4em; }
+  #status.ok { color:#4ade80; } #status.warn { color:#fbbf24; } #status.err { color:#f87171; }
+  #net, #histNote { text-align:center; font-size:13px; color:var(--mut); margin-top:4px; }
+  #net.slow { color:#fbbf24; }
+  .coords { font:600 22px/1.3 ui-monospace,Menlo,monospace; text-align:center; user-select:all; }
+  .meta { text-align:center; color:var(--mut); font-size:14px; margin-top:4px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin-top:12px; }
+  .btn { display:flex; align-items:center; justify-content:center; gap:6px; min-height:54px; padding:10px; border-radius:12px; border:1px solid var(--line); background:#27272a; color:var(--txt); font-size:16px; font-weight:600; text-decoration:none; text-align:center; cursor:pointer; }
+  .btn:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .btn.wa { background:var(--wa); border-color:var(--wa); }
+  .btn.sms { background:#2563eb; border-color:#2563eb; }
+  .btn.dc { background:var(--dc); border-color:var(--dc); }
+  .btn.cam { background:#3f3f46; }
+  .btn.danger { color:#f87171; }
+  .btn.call { background:#3f0d0d; border-color:#7f1d1d; flex-direction:column; gap:0; }
+  .btn.call b { font-size:22px; } .btn.call span { font-size:12px; font-weight:500; color:#fca5a5; }
+  .full { grid-column:1/-1; }
+  .three { grid-template-columns:repeat(3, minmax(0,1fr)); }
+  .hint { color:var(--mut); font-size:13px; margin:10px 2px 0; }
+  details summary { cursor:pointer; font-weight:600; padding:4px 0; }
+  details + details { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+  label { display:block; font-size:13px; color:var(--mut); margin-top:10px; }
+  label.chk { display:flex; gap:10px; align-items:center; color:var(--txt); font-size:15px; }
+  label.chk input { width:22px; height:22px; margin:0; flex:none; }
+  input:not([type=checkbox]), select { width:100%; padding:12px; margin-top:4px; border-radius:10px; border:1px solid var(--line); background:#111113; color:var(--txt); font-size:16px; }
+  .row { display:flex; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:none; }
+  .row .n { flex:1; overflow-wrap:anywhere; } .row .n small { display:block; color:var(--mut); }
+  .x { background:none; border:1px solid var(--line); color:#f87171; border-radius:8px; padding:8px 10px; font-size:14px; cursor:pointer; }
+  .x.t { color:#a5b4fc; }
+  #result { display:none; }
+  #photoBox { display:none; margin-top:12px; gap:10px; align-items:center; }
+  #photoBox img { width:96px; height:72px; object-fit:cover; border-radius:10px; border:1px solid var(--line); }
+  #log { margin-top:4px; font-size:13px; color:var(--mut); }
+  #log div { padding:3px 0; } #log .ok { color:#4ade80; } #log .err { color:#f87171; } #log .wait { color:#fbbf24; }
+  .pv { margin-top:12px; padding:12px; border-radius:10px; background:#0b0b0c; border:1px dashed #52525b; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:340px; overflow:auto; }
+  .pv img { display:block; max-width:220px; border-radius:8px; margin-top:8px; }
+  /* caméra */
+  #camOverlay { position:fixed; inset:0; z-index:50; background:#000; }
+  #vBack { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #vFront { position:absolute; top:calc(env(safe-area-inset-top) + 16px); left:16px; width:30%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; border:3px solid #fff; transform:scaleX(-1); background:#111; }
+  #camLabel { position:absolute; left:0; right:0; bottom:calc(env(safe-area-inset-bottom) + 96px); text-align:center; font-size:18px; font-weight:700; text-shadow:0 1px 4px #000; }
+  #camCancel { position:absolute; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 24px); }
+  /* historique */
+  #histPanel { display:none; }
+  .stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-top:12px; text-align:center; }
+  .stats div { background:#111113; border-radius:10px; padding:8px 4px; }
+  .stats b { display:block; font-size:18px; } .stats span { font-size:12px; color:var(--mut); }
+  #trace { display:block; width:100%; height:200px; margin-top:12px; background:#111113; border-radius:10px; }
+  .hrow { display:flex; gap:8px; align-items:baseline; padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .hrow .d { flex:1; } .hrow small { color:var(--mut); } .hrow .s { color:#fca5a5; font-weight:600; }
+  .hidden { display:none !important; }
+  a { color:#93c5fd; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SOS Position</h1>
+  <div id="pvBanner" class="card hidden" style="margin:0 0 14px;border-color:#a16207;background:#2a1f05;color:#fde68a;font-size:14px"></div>
+
+  <button id="sos" type="button">SOS<small>Localiser et envoyer</small></button>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="net"></div>
+  <div id="histNote"></div>
+
+  <section id="result" class="card">
+    <div class="coords" id="coords">–</div>
+    <div class="meta" id="meta">–</div>
+    <div class="meta"><a id="maplink" href="#" target="_blank" rel="noopener">Voir sur la carte</a></div>
+
+    <div class="grid">
+      <button class="btn cam" id="btnDual" type="button">Photo 2 caméras</button>
+      <button class="btn cam" id="btnPhoto" type="button">Photo simple</button>
+    </div>
+    <div id="photoBox">
+      <img id="photoThumb" alt="Photo jointe">
+      <div style="flex:1">
+        <div style="font-size:14px" id="photoInfo">Photo jointe aux envois Discord et au bouton Partager.</div>
+        <button class="x" id="btnPhotoDel" type="button" style="margin-top:6px">Retirer la photo</button>
+      </div>
+    </div>
+    <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+
+    <div class="grid" id="sendButtons"></div>
+    <div class="grid">
+      <button class="btn" id="btnShare" type="button">Partager…</button>
+      <button class="btn" id="btnCopy" type="button">Copier le message</button>
+    </div>
+    <div id="pv" class="pv hidden"></div>
+  </section>
+
+  <section id="logCard" class="card hidden">
+    <h2>Envois Discord</h2>
+    <div id="log" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <button class="btn full" id="btnHist" type="button" style="width:100%">Historique GPS</button>
+    <div id="histPanel">
+      <label>Période
+        <select id="histRange">
+          <option value="1">Dernières 24 h</option>
+          <option value="7" selected>7 derniers jours</option>
+          <option value="30">30 derniers jours</option>
+          <option value="all">Tout</option>
+        </select>
+      </label>
+      <div class="stats">
+        <div><b id="hsN">0</b><span>positions</span></div>
+        <div><b id="hsKm">0</b><span>km parcourus</span></div>
+        <div><b id="hsDays">0</b><span>jours</span></div>
+      </div>
+      <svg id="trace" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tracé des positions"></svg>
+      <p class="hint" style="margin-top:6px">Vert : la plus ancienne · Rouge : la plus récente · Losange : alerte SOS.</p>
+      <div class="grid">
+        <a class="btn full" id="hMap" href="#" target="_blank" rel="noopener">Voir le trajet sur Google Maps</a>
+      </div>
+      <div class="grid" id="histDiscord"></div>
+      <div class="grid">
+        <button class="btn" id="hShare" type="button">Partager…</button>
+        <button class="btn" id="hGpx" type="button">Télécharger GPX</button>
+        <button class="btn" id="hCopy" type="button">Copier le résumé</button>
+        <button class="btn danger" id="hClear" type="button">Effacer</button>
+      </div>
+      <div id="hpv" class="pv hidden"></div>
+      <div id="histList" style="margin-top:12px"></div>
+      <div class="grid"><button class="btn full hidden" id="hMore" type="button">Afficher plus</button></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Appeler les secours au Brésil</h2>
+    <div class="grid three">
+      <a class="btn call" href="tel:190"><b>190</b><span>Police</span></a>
+      <a class="btn call" href="tel:192"><b>192</b><span>SAMU</span></a>
+      <a class="btn call" href="tel:193"><b>193</b><span>Pompiers</span></a>
+    </div>
+    <p class="hint">Quand tu appelles ces numéros, le téléphone envoie ta position aux secours automatiquement (AML : Android 5+, iOS 18.2+).</p>
+  </section>
+
+  <section class="card">
+    <details id="setDiscord">
+      <summary>Salons Discord</summary>
+      <div id="hookList"></div>
+      <label>Nom du salon<input id="hName" placeholder="urgence-famille" autocomplete="off"></label>
+      <label>URL du webhook<input id="hUrl" type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="chk"><input type="checkbox" id="hAuto" checked> Envoyer automatiquement dès que la position est prête</label>
+      <div class="grid"><button class="btn full" id="btnAddHook" type="button">Ajouter le salon</button></div>
+      <label class="chk"><input type="checkbox" id="ping"> Mentionner @everyone dans les alertes</label>
+      <p class="hint">Pour obtenir l'URL dans Discord, ouvre les paramètres du salon > Intégrations > Webhooks > Nouveau webhook > Copier l'URL du webhook. Garde cette URL secrète : quiconque l'a peut écrire dans le salon.</p>
+    </details>
+    <details id="setContacts">
+      <summary>Contacts WhatsApp / SMS</summary>
+      <div id="contactList"></div>
+      <label>Nom<input id="cName" placeholder="Maman" autocomplete="off"></label>
+      <label>Numéro au format international<input id="cNum" type="tel" placeholder="+33 6 12 34 56 78" autocomplete="off"></label>
+      <div class="grid"><button class="btn full" id="btnAdd" type="button">Ajouter le contact</button></div>
+    </details>
+    <details>
+      <summary>Ouverture et historique</summary>
+      <label class="chk"><input type="checkbox" id="histOnOpen"> Enregistrer ma position à chaque ouverture</label>
+      <label class="chk"><input type="checkbox" id="sosOnOpen"> Lancer l'alerte SOS dès l'ouverture</label>
+      <p class="hint">Sans la 2e option, ouvrir l'appli enregistre seulement ta position : l'alerte part quand tu appuies sur SOS. Sur Android, un appui long sur l'icône propose aussi « SOS immédiat ».</p>
+    </details>
+    <details>
+      <summary>Message</summary>
+      <label>Langue
+        <select id="lang">
+          <option value="fr">Français</option>
+          <option value="pt">Português</option>
+          <option value="both">Français + Português</option>
+        </select>
+      </label>
+      <label>Ton prénom (facultatif)<input id="myName" autocomplete="off"></label>
+      <p class="hint">Tout, y compris l'historique, est enregistré seulement sur ce téléphone.</p>
+    </details>
+  </section>
+</main>
+
+<div id="camOverlay" class="hidden" role="dialog" aria-label="Prise de photo">
+  <video id="vBack" playsinline muted autoplay></video>
+  <video id="vFront" playsinline muted autoplay class="hidden"></video>
+  <div id="camLabel">Caméra arrière…</div>
+  <button class="btn" id="camCancel" type="button">Annuler</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const PREVIEW = !!window.SOS_PREVIEW;
+  const SEND_ACC = 50, SEND_AFTER = 10000, TARGET_ACC = 25, MAX_WAIT = 30000;
+  const TEXT_TIMEOUT = 15000, FILE_TIMEOUT = 90000;
+  const HIST_MAX = 5000, HIST_ACC = 50, HIST_WAIT = 20000, RESUME_GAP = 120000;
+  const HOOK_RE = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+\/?$/;
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
+  };
+  let contacts = store.get('contacts', []);
+  let hooks = store.get('hooks', []);
+  let best = null, watchId = null, gpsTimer = null, sendTimer = null, battery = null, photo = null, sent = null, wake = null;
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const ascii = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e]/g, '');
+  const cleanNum = n => n.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+  const fmtTime = ts => new Date(ts).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  const fmtDay = ts => new Date(ts).toLocaleString('fr-FR', { weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  const hm = ts => new Date(ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
+  const now = () => new Date().toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  const gmap = (la, lo) => `https://maps.google.com/?q=${la},${lo}`;
+  function say(txt, cls) { const s = $('status'); s.textContent = txt; s.className = cls || ''; }
+  function log(txt, cls) {
+    $('logCard').classList.remove('hidden');
+    const d = document.createElement('div'); d.className = cls || ''; d.textContent = `${now()} · ${txt}`;
+    $('log').prepend(d); return d;
+  }
+  function setLine(line, txt, cls) { line.className = cls; line.textContent = `${now()} · ${txt}`; }
+
+  // ---------- réseau ----------
+  const conn = navigator.connection || null;
+  const isSlow = () => !!conn && (conn.saveData || /(^|-)2g|3g/.test(conn.effectiveType || ''));
+  function renderNet() {
+    const el = $('net');
+    if (!navigator.onLine) { el.textContent = 'Pas d\'internet : les SMS passent quand même. Discord partira au retour du réseau.'; el.className = 'slow'; }
+    else if (isSlow()) { el.textContent = 'Réseau lent : texte envoyé d\'abord, photo allégée.'; el.className = 'slow'; }
+    else { el.textContent = ''; el.className = ''; }
+  }
+  window.addEventListener('online', renderNet);
+  window.addEventListener('offline', renderNet);
+  if (conn && conn.addEventListener) conn.addEventListener('change', renderNet);
+  function preconnect() {
+    if (PREVIEW || !hooks.length || document.querySelector('link[data-pc]')) return;
+    const l = document.createElement('link'); l.rel = 'preconnect'; l.href = 'https://discord.com'; l.crossOrigin = 'anonymous'; l.dataset.pc = '1';
+    document.head.appendChild(l);
+  }
+
+  // ---------- écran allumé pendant localisation et envois ----------
+  async function updateWake() {
+    if (!('wakeLock' in navigator)) return;
+    const need = watchId !== null || (queue.length > 0 && navigator.onLine);
+    if (need && !wake && document.visibilityState === 'visible') {
+      try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch {}
+    } else if (!need && wake) { try { await wake.release(); } catch {} wake = null; }
+  }
+
+  // ---------- réglages ----------
+  $('lang').value = store.get('lang', 'fr');
+  $('myName').value = store.get('myName', '');
+  $('ping').checked = store.get('ping', false);
+  $('histOnOpen').checked = store.get('histOnOpen', true);
+  $('sosOnOpen').checked = store.get('sosOnOpen', false);
+  $('lang').onchange = () => store.set('lang', $('lang').value);
+  $('myName').oninput = () => store.set('myName', $('myName').value.trim());
+  $('ping').onchange = () => store.set('ping', $('ping').checked);
+  $('histOnOpen').onchange = () => store.set('histOnOpen', $('histOnOpen').checked);
+  $('sosOnOpen').onchange = () => store.set('sosOnOpen', $('sosOnOpen').checked);
+  if (!contacts.length && !hooks.length) $('setDiscord').open = true;
+
+  function renderContacts() {
+    const box = $('contactList'); box.innerHTML = contacts.length ? '' : '<p class="hint">Aucun contact.</p>';
+    contacts.forEach((c, i) => {
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = `<div class="n">${esc(c.name)}<small>${esc(c.num)}</small></div><button class="x" type="button">Retirer</button>`;
+      r.querySelector('.x').onclick = () => { contacts.splice(i, 1); store.set('contacts', contacts); renderAll(); };
+      box.appendChild(r);
+    });
+  }
+  function renderHooks() {
+    const box = $('hookList'); box.innerHTML = hooks.length ? '' : '<p class="hint">Aucun salon.</p>';
+    hooks.forEach((h, i) => {
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = `<div class="n">#${esc(h.name)}<small>${h.auto ? 'Envoi automatique' : 'Envoi manuel'} · …${esc(h.url.slice(-6))}</small></div>
+        <button class="x t" type="button">Tester</button><button class="x" type="button">Retirer</button>`;
+      const [bt, bx] = r.querySelectorAll('button');
+      bt.onclick = () => testHook(h);
+      bx.onclick = () => { hooks.splice(i, 1); store.set('hooks', hooks); renderAll(); };
+      box.appendChild(r);
+    });
+  }
+  $('btnAdd').onclick = () => {
+    const name = $('cName').value.trim(), num = cleanNum($('cNum').value);
+    if (!name || num.length < 8) return say('Nom et numéro requis (ex. +33612345678).', 'err');
+    if (!num.startsWith('+')) return say('Mets l\'indicatif pays : +33 pour la France, +55 pour le Brésil.', 'err');
+    contacts.push({ name, num }); store.set('contacts', contacts);
+    $('cName').value = ''; $('cNum').value = ''; renderAll(); say('Contact ajouté.', 'ok');
+  };
+  $('btnAddHook').onclick = () => {
+    const name = $('hName').value.trim().replace(/^#/, ''), url = $('hUrl').value.trim();
+    if (!name) return say('Donne un nom au salon.', 'err');
+    if (!HOOK_RE.test(url)) return say('URL de webhook invalide. Elle doit commencer par https://discord.com/api/webhooks/', 'err');
+    hooks.push({ name, url: url.replace(/\/$/, ''), auto: $('hAuto').checked }); store.set('hooks', hooks);
+    $('hName').value = ''; $('hUrl').value = ''; renderAll(); preconnect(); say('Salon ajouté. Appuie sur « Tester » pour vérifier.', 'ok');
+  };
+
+  // ---------- messages ----------
+  function fix() {
+    const c = best.coords, lat = c.latitude.toFixed(5), lon = c.longitude.toFixed(5);
+    return { lat, lon, acc: Math.round(c.accuracy), url: gmap(lat, lon), t: fmtTime(best.timestamp), hm: hm(best.timestamp) };
+  }
+  const lang = () => store.get('lang', 'fr');
+  function fullMessage() {
+    const f = fix(), me = store.get('myName', ''), bat = battery !== null;
+    const fr = [`🆘 URGENCE${me ? ' – ' + me : ''} : j'ai besoin d'aide.`, `Ma position : ${f.url}`,
+      `Précision ±${f.acc} m · relevée à ${f.t}${bat ? ` · batterie ${battery}%` : ''}`].join('\n');
+    const pt = [`🆘 EMERGÊNCIA${me ? ' – ' + me : ''}: preciso de ajuda.`, `Minha localização: ${f.url}`,
+      `Precisão ±${f.acc} m · ${f.t}${bat ? ` · bateria ${battery}%` : ''}`].join('\n');
+    return lang() === 'pt' ? pt : lang() === 'both' ? fr + '\n\n' + pt : fr;
+  }
+  function smsMessage() {
+    const f = fix(), me = ascii(store.get('myName', '')).slice(0, 20), who = me ? ' ' + me : '';
+    const tail = `(+/-${f.acc} m, ${f.hm}${battery !== null ? `, batt ${battery}%` : ''})`;
+    if (lang() === 'pt') return `SOS EMERGENCIA${who}: preciso de ajuda. ${f.url} ${tail}`;
+    if (lang() === 'both') return `SOS URGENCE/EMERGENCIA${who}: besoin d'aide/preciso de ajuda. ${f.url} ${tail}`;
+    return `SOS URGENCE${who}: besoin d'aide. ${f.url} ${tail}`;
+  }
+  function updateMessage() {
+    const f = fix();
+    return lang() === 'pt' ? `📍 Localização mais precisa: ${f.url} (±${f.acc} m, ${f.hm})` : `📍 Position précisée : ${f.url} (±${f.acc} m, ${f.hm})`;
+  }
+  const photoMessage = () => `📷 ${photo && photo.dual ? (lang() === 'pt' ? 'Fotos traseira + frontal' : 'Photos arrière + avant') : (lang() === 'pt' ? 'Foto' : 'Photo')} · ${fix().url}`;
+
+  // ---------- Discord : file d'attente fiable ----------
+  let queue = store.get('queue', []).map(q => ({ ...q, tries: 0, waitUntil: 0 }));
+  let retryTimer = null;
+  const persist = () => store.set('queue', queue.filter(q => !q.blob).map(({ line, blob, inflight, waitUntil, ...q }) => q));
+
+  function enqueue(h, content, opt = {}) {
+    const item = { url: h.url, name: h.name, content, ping: !!opt.ping, blob: opt.blob || null, fname: opt.fname || 'photo.jpg',
+      label: opt.label || 'message', tries: 0, waitUntil: 0 };
+    item.line = log(`#${h.name} : ${item.label} en file…`, 'wait');
+    queue.push(item); if (!item.blob) persist();
+    pump();
+  }
+  function sendTo(h, withPhoto = true) {
+    enqueue(h, fullMessage(), { ping: store.get('ping', false), label: 'alerte' });
+    if (withPhoto && photo) enqueue(h, photoMessage(), { blob: photo.blob, label: 'photo' });
+  }
+  const autoHooks = () => hooks.filter(h => h.auto);
+
+  async function post(item) {
+    setLine(item.line, `#${item.name} : envoi ${item.label}${item.tries ? ` (essai ${item.tries + 1})` : ''}…`, 'wait');
+    if (PREVIEW) {
+      await sleep(item.blob ? 900 : 400);
+      showPv('pv', `Discord #${item.name}`, (item.ping ? '@everyone\n' : '') + item.content + (item.blob && item.fname.endsWith('.gpx') ? `\n📎 ${item.fname}` : ''), item.blob && item.fname.endsWith('.jpg') ? item.blob : null);
+    } else {
+      const fd = new FormData();
+      const payload = { content: (item.ping ? '@everyone\n' : '') + item.content, username: 'SOS Position',
+        allowed_mentions: { parse: item.ping ? ['everyone'] : [] } };
+      if (item.blob) { payload.attachments = [{ id: 0, filename: item.fname }]; fd.append('files[0]', item.blob, item.fname); }
+      fd.append('payload_json', JSON.stringify(payload));
+      const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), item.blob ? FILE_TIMEOUT : TEXT_TIMEOUT);
+      let r;
+      try { r = await fetch(item.url, { method: 'POST', body: fd, signal: ctrl.signal, keepalive: !item.blob }); }
+      catch { setLine(item.line, `#${item.name} : ${item.label} non partie (réseau). Nouvel essai…`, 'err'); return 'retry'; }
+      finally { clearTimeout(to); }
+      if (r.status === 404 || r.status === 401) { setLine(item.line, `#${item.name} : webhook supprimé ou invalide.`, 'err'); return 'dead'; }
+      if (r.status === 429) { setLine(item.line, `#${item.name} : Discord demande d'attendre…`, 'wait'); return 'retry'; }
+      if (!r.ok) { setLine(item.line, `#${item.name} : erreur ${r.status}. Nouvel essai…`, 'err'); return 'retry'; }
+    }
+    setLine(item.line, `#${item.name} : ${item.label} envoyé(e) ✓`, 'ok');
+    return 'ok';
+  }
+  // Textes en parallèle tout de suite ; fichiers un par un, seulement quand rien d'autre n'est en cours.
+  function pump() {
+    clearTimeout(retryTimer); retryTimer = null;
+    if (!navigator.onLine && !PREVIEW) {
+      queue.forEach(q => { if (!q.inflight) setLine(q.line, `#${q.name} : ${q.label} en attente du réseau`, 'wait'); });
+      return updateWake();
+    }
+    const t = Date.now();
+    for (const item of queue) {
+      if (item.inflight || item.waitUntil > t) continue;
+      if (item.blob && queue.some(q => q.inflight)) continue;
+      item.inflight = true;
+      post(item).then(r => {
+        item.inflight = false;
+        if (r === 'retry') { item.tries++; item.waitUntil = Date.now() + Math.min(30000, 2000 * 2 ** (item.tries - 1)); }
+        else { queue.splice(queue.indexOf(item), 1); persist(); }
+        pump();
+      });
+    }
+    const waits = queue.filter(q => !q.inflight && q.waitUntil > t).map(q => q.waitUntil);
+    if (waits.length) retryTimer = setTimeout(pump, Math.max(50, Math.min(...waits) - Date.now()));
+    updateWake();
+  }
+  window.addEventListener('online', () => { queue.forEach(q => { q.waitUntil = 0; }); pump(); });
+
+  async function testHook(h) {
+    if (PREVIEW) { await sleep(400); return say(`Aperçu : un message de test partirait dans #${h.name}.`, 'ok'); }
+    say(`Test de #${h.name}…`);
+    const fd = new FormData();
+    fd.append('payload_json', JSON.stringify({ content: '✅ Test SOS Position : ce salon est bien configuré (pas une urgence).', username: 'SOS Position' }));
+    const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), TEXT_TIMEOUT), t0 = performance.now();
+    try {
+      const r = await fetch(h.url, { method: 'POST', body: fd, signal: ctrl.signal });
+      const ms = Math.round(performance.now() - t0);
+      if (r.ok) say(`Test envoyé dans #${h.name} en ${(ms / 1000).toFixed(1)} s. Vérifie sur Discord.`, 'ok');
+      else say(r.status === 404 || r.status === 401 ? 'Webhook supprimé ou invalide.' : `Discord répond ${r.status}.`, 'err');
+    } catch { say('Échec du test : pas de réseau, ou Discord bloque l\'envoi depuis le navigateur.', 'err'); }
+    finally { clearTimeout(to); }
+  }
+
+  // ---------- WhatsApp / SMS / partage ----------
+  function smsUrl(nums, body) {
+    const b = encodeURIComponent(body);
+    if (nums.length > 1) return isIOS ? `sms://open?addresses=${nums.join(',')}&body=${b}` : `sms:${nums.join(';')}?body=${b}`;
+    return isIOS ? `sms:${nums[0]}&body=${b}` : `sms:${nums[0]}?body=${b}`;
+  }
+  const waUrl = (num, body) => `https://wa.me/${num ? num.replace(/\D/g, '') : ''}?text=${encodeURIComponent(body)}`;
+  function go(url, label, text) { if (PREVIEW) return showPv('pv', label, text, null); window.location.href = url; }
+  function showPv(id, label, text, blob) {
+    const pv = $(id); pv.textContent = `Aperçu · ${label} :\n\n${text}`;
+    if (blob) { const im = document.createElement('img'); im.src = URL.createObjectURL(blob); im.alt = 'Image envoyée'; pv.appendChild(im); }
+    pv.classList.remove('hidden');
+  }
+
+  function renderSend() {
+    const box = $('sendButtons'); box.innerHTML = '';
+    const add = (label, cls, fn, full) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = `btn ${cls}${full ? ' full' : ''}`; b.textContent = label;
+      b.onclick = () => { if (best) fn(); }; box.appendChild(b);
+    };
+    hooks.forEach(h => add(`Discord #${h.name}`, 'dc', () => sendTo(h), hooks.length === 1));
+    if (hooks.length > 1) add('Discord : tous les salons', 'dc', () => hooks.forEach(h => sendTo(h)), true);
+    contacts.forEach(c => {
+      add(`WhatsApp ${c.name}`, 'wa', () => { const m = fullMessage(); go(waUrl(c.num, m), `WhatsApp vers ${c.name}`, m); });
+      add(`SMS ${c.name}`, 'sms', () => { const m = smsMessage(); go(smsUrl([c.num], m), `SMS vers ${c.name} (${m.length} car.)`, m); });
+    });
+    if (contacts.length > 1) add('SMS à tous les contacts', 'sms', () => { const m = smsMessage(); go(smsUrl(contacts.map(c => c.num), m), 'SMS à tous', m); }, true);
+    add('WhatsApp : choisir un contact', 'wa', () => { const m = fullMessage(); go(waUrl(null, m), 'WhatsApp, choix du contact', m); }, true);
+  }
+
+  async function shareFiles(files, text, previewId, label) {
+    if (PREVIEW) return showPv(previewId, label, text, files[0] && files[0].type === 'image/jpeg' ? files[0] : null);
+    try {
+      if (files.length && navigator.canShare && navigator.canShare({ files })) await navigator.share({ files, text });
+      else if (navigator.share) await navigator.share({ text });
+      else copy(text);
+    } catch (e) { if (e.name !== 'AbortError') copy(text); }
+  }
+  $('btnShare').onclick = () => {
+    if (!best) return;
+    const files = photo ? [new File([photo.blob], 'sos-photo.jpg', { type: 'image/jpeg' })] : [];
+    shareFiles(files, fullMessage(), 'pv', 'menu Partager du téléphone' + (photo ? ' (avec photo)' : ''));
+  };
+  $('btnCopy').onclick = () => best && copy(fullMessage());
+  async function copy(m) {
+    try { await navigator.clipboard.writeText(m); say('Copié.', 'ok'); }
+    catch {
+      const ta = document.createElement('textarea'); ta.value = m; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); say('Copié.', 'ok'); } catch { say('Copie impossible.', 'err'); }
+      ta.remove();
+    }
+  }
+
+  // ---------- photos ----------
+  const photoSize = () => { const fast = !!conn && conn.effectiveType === '4g' && !conn.saveData; return fast ? [1280, 0.7] : [1024, 0.6]; };
+  function setPhoto(blob, dual) {
+    if (photo) URL.revokeObjectURL(photo.url);
+    photo = { blob, url: URL.createObjectURL(blob), dual };
+    $('photoThumb').src = photo.url; $('photoBox').style.display = 'flex';
+    $('photoInfo').textContent = `${dual ? 'Photos arrière + avant' : 'Photo'} (${Math.round(blob.size / 1024)} Ko), jointe aux envois Discord et au bouton Partager.`;
+    say(`${dual ? 'Photo 2 caméras' : 'Photo'} prête (${Math.round(blob.size / 1024)} Ko).`, 'ok');
+    if (best && sent) autoHooks().forEach(h => enqueue(h, photoMessage(), { blob, label: 'photo' }));
+  }
+  $('btnPhoto').onclick = () => $('cam').click();
+  $('cam').onchange = async () => {
+    const f = $('cam').files[0]; $('cam').value = '';
+    if (!f) return;
+    say('Préparation de la photo…');
+    const [max, q] = photoSize();
+    let blob = f;
+    try { blob = await shrink(f, max, q); } catch {}
+    setPhoto(blob, false);
+  };
+  $('btnPhotoDel').onclick = () => {
+    if (photo) URL.revokeObjectURL(photo.url);
+    photo = null; $('photoBox').style.display = 'none';
+  };
+  function toJpeg(canvas, q) {
+    return new Promise((res, rej) => canvas.toBlob(b => { canvas.width = canvas.height = 0; b ? res(b) : rej(new Error('toBlob')); }, 'image/jpeg', q));
+  }
+  async function shrink(file, max, q) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image(); img.src = url; await img.decode();
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await toJpeg(c, q);
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  // Deux caméras. Android : les deux flux ouverts ensemble, capture au même instant.
+  // iPhone (Safari n'autorise qu'une caméra à la fois) ou échec : arrière puis avant, enchaînés automatiquement.
+  let camCancelled = false, liveStreams = [];
+  const stopStreams = () => { liveStreams.forEach(s => s.getTracks().forEach(t => t.stop())); liveStreams = []; $('vBack').srcObject = null; $('vFront').srcObject = null; };
+  $('camCancel').onclick = () => { camCancelled = true; stopStreams(); $('camOverlay').classList.add('hidden'); say('Photo annulée.'); };
+  async function openCam(facing) {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 960 } } });
+    liveStreams.push(s); return s;
+  }
+  async function settle(video, stream) {
+    video.srcObject = stream;
+    try { await video.play(); } catch {}
+    const t0 = performance.now();
+    while (!video.videoWidth && performance.now() - t0 < 3000) await sleep(30);
+    await sleep(450); // laisse l'exposition automatique se régler
+    if (!video.videoWidth) throw new Error('no-frames');
+  }
+  function frame(video) {
+    const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+    c.getContext('2d').drawImage(video, 0, 0); return c;
+  }
+  const trackLive = s => { const t = s.getVideoTracks()[0]; return t && t.readyState === 'live' && !t.muted; };
+  const devId = s => { try { return s.getVideoTracks()[0].getSettings().deviceId || ''; } catch { return ''; } };
+
+  async function captureBoth() {
+    const vB = $('vBack'), vF = $('vFront'), label = $('camLabel');
+    let back = null, front = null, mode = 'enchaîné';
+    label.textContent = 'Caméra arrière…';
+    const sB = await openCam('environment');
+    await settle(vB, sB);
+    if (camCancelled) return null;
+    if (!isIOS) {
+      try {
+        label.textContent = 'Ouverture de la caméra avant…';
+        const sF = await openCam('user');
+        if (devId(sF) && devId(sF) === devId(sB)) throw new Error('same-camera');
+        vF.classList.remove('hidden'); await settle(vF, sF);
+        if (!trackLive(sB)) throw new Error('back-stopped');
+        back = frame(vB); front = frame(vF); mode = 'simultané';
+      } catch {
+        liveStreams.slice(1).forEach(s => s.getTracks().forEach(t => t.stop())); liveStreams = liveStreams.slice(0, 1);
+        vF.classList.add('hidden');
+      }
+    }
+    if (!back) {
+      if (!trackLive(sB)) { await settle(vB, await openCam('environment')); }
+      back = frame(vB); stopStreams();
+      if (camCancelled) return null;
+      label.textContent = 'Caméra avant…';
+      try {
+        const sF = await openCam('user');
+        vB.style.transform = 'scaleX(-1)'; await settle(vB, sF);
+        if (camCancelled) return null;
+        front = devId(sF) && devId(sF) === devId(sB) ? null : frame(vB);
+      } catch { front = null; }
+      vB.style.transform = '';
+    }
+    stopStreams();
+    return { back, front, mode };
+  }
+  function compose(back, front, max) {
+    const k = Math.min(1, max / Math.max(back.width, back.height));
+    const W = Math.round(back.width * k), H = Math.round(back.height * k);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.drawImage(back, 0, 0, W, H);
+    if (front) {
+      const fw = Math.round(Math.min(W, H) * 0.34), fh = Math.round(fw * 4 / 3), m = Math.round(W * 0.03), r = Math.round(fw * 0.08);
+      // recadrage 3:4 au centre de l'image avant, en miroir (comme dans un selfie)
+      const sr = 3 / 4; let sw = front.width, sh = front.height;
+      if (sw / sh > sr) sw = Math.round(sh * sr); else sh = Math.round(sw / sr);
+      const sx = (front.width - sw) / 2, sy = (front.height - sh) / 2;
+      g.save(); g.beginPath(); g.roundRect ? g.roundRect(m, m, fw, fh, r) : g.rect(m, m, fw, fh); g.clip();
+      g.translate(m + fw, m); g.scale(-1, 1); g.drawImage(front, sx, sy, sw, sh, 0, 0, fw, fh); g.restore();
+      g.lineWidth = Math.max(3, Math.round(W / 220)); g.strokeStyle = '#fff';
+      g.beginPath(); g.roundRect ? g.roundRect(m, m, fw, fh, r) : g.rect(m, m, fw, fh); g.stroke();
+    }
+    back.width = back.height = 0; if (front) front.width = front.height = 0;
+    return c;
+  }
+  function fakeShots() { // aperçu uniquement : images de démonstration
+    const b = document.createElement('canvas'); b.width = 1280; b.height = 960; const g = b.getContext('2d');
+    let gr = g.createLinearGradient(0, 0, 0, 960); gr.addColorStop(0, '#7cc4f2'); gr.addColorStop(.55, '#d7ecf7'); gr.addColorStop(.56, '#1f7fa8'); gr.addColorStop(.75, '#2d9cc4'); gr.addColorStop(.76, '#eed9a6'); gr.addColorStop(1, '#e2c88b');
+    g.fillStyle = gr; g.fillRect(0, 0, 1280, 960);
+    g.fillStyle = '#3d6b45'; g.beginPath(); g.moveTo(700, 530); g.quadraticCurveTo(880, 250, 1010, 330); g.quadraticCurveTo(1100, 380, 1280, 520); g.lineTo(1280, 540); g.fill();
+    for (let i = 0; i < 9; i++) { g.fillStyle = ['#f1f1f1', '#d9d4cc', '#e8e2d6'][i % 3]; g.fillRect(40 + i * 75, 380 - (i % 4) * 40, 60, 160 + (i % 4) * 40); }
+    const f = document.createElement('canvas'); f.width = 960; f.height = 1280; const h = f.getContext('2d');
+    h.fillStyle = '#2b2f3a'; h.fillRect(0, 0, 960, 1280); h.fillStyle = '#c99a7a'; h.beginPath(); h.arc(480, 560, 230, 0, 7); h.fill();
+    h.fillStyle = '#3b2a20'; h.beginPath(); h.arc(480, 470, 240, Math.PI, 0); h.fill(); h.fillStyle = '#4a5568'; h.fillRect(200, 900, 560, 380);
+    return { back: b, front: f, mode: 'simulé' };
+  }
+  $('btnDual').onclick = async () => {
+    camCancelled = false;
+    let shots;
+    if (PREVIEW) { say('Aperçu : photos simulées…'); await sleep(600); shots = fakeShots(); }
+    else {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return say('Caméra non accessible ici : utilise « Photo simple ».', 'err');
+      $('camOverlay').classList.remove('hidden');
+      try { shots = await captureBoth(); }
+      catch (e) {
+        stopStreams(); $('camOverlay').classList.add('hidden');
+        return say(e.name === 'NotAllowedError' ? 'Accès caméra refusé. Autorise-le dans les réglages, ou utilise « Photo simple ».' : 'Caméra indisponible. Utilise « Photo simple ».', 'err');
+      }
+      $('camOverlay').classList.add('hidden');
+      if (!shots || camCancelled) return;
+    }
+    const [max, q] = photoSize();
+    const blob = await toJpeg(compose(shots.back, shots.front, max), q);
+    setPhoto(blob, !!shots.front);
+    if (!shots.front) say('Seule la caméra arrière a pu être utilisée. Photo prête.', 'warn');
+    else if (!PREVIEW) say(`Photo 2 caméras prête (${Math.round(blob.size / 1024)} Ko, prise ${shots.mode}).`, 'ok');
+  };
+
+  // ---------- historique GPS ----------
+  // Entrée : [horodatage, lat, lon, précision m, source 'o' = ouverture | 's' = SOS]
+  let hist = store.get('hist', []);
+  let histWatch = null, histTimer = null, histBest = null, lastOpenRec = 0, histShown = 50;
+  function addHist(p, src) {
+    const e = [p.timestamp, +p.coords.latitude.toFixed(5), +p.coords.longitude.toFixed(5), Math.round(p.coords.accuracy), src];
+    const last = hist[hist.length - 1];
+    if (last && e[0] - last[0] < 60000) {
+      if (last[4] === 's' && src !== 's') return last;                 // un point SOS n'est jamais écrasé
+      if (src === 's' || e[3] <= last[3]) hist[hist.length - 1] = e;
+    }
+    else hist.push(e);
+    if (hist.length > HIST_MAX) hist.splice(0, hist.length - HIST_MAX);
+    if (!store.set('hist', hist)) { hist.splice(0, Math.ceil(hist.length / 5)); store.set('hist', hist); }
+    renderHistBtn();
+    if ($('histPanel').style.display === 'block') renderHist();
+    return e;
+  }
+  function stopHistWatch() {
+    if (histWatch !== null) navigator.geolocation.clearWatch(histWatch);
+    clearTimeout(histTimer); histWatch = null; histTimer = null;
+  }
+  function saveHistBest() {
+    stopHistWatch();
+    if (!histBest) { $('histNote').textContent = 'Position non enregistrée (pas de signal GPS).'; return; }
+    const e = addHist(histBest, 'o'); histBest = null;
+    $('histNote').textContent = `Position enregistrée dans l'historique (±${e[3]} m).`;
+  }
+  function recordOpen() {
+    if (!store.get('histOnOpen', true) || !('geolocation' in navigator)) return;
+    if (watchId !== null || histWatch !== null || Date.now() - lastOpenRec < RESUME_GAP) return;
+    lastOpenRec = Date.now(); histBest = null;
+    $('histNote').textContent = 'Enregistrement de ta position…';
+    histWatch = navigator.geolocation.watchPosition(p => {
+      if (!histBest || p.coords.accuracy < histBest.coords.accuracy) histBest = p;
+      if (histBest.coords.accuracy <= HIST_ACC) saveHistBest();
+    }, e => { if (e.code === 1) { stopHistWatch(); $('histNote').textContent = 'Historique : localisation refusée.'; } },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: HIST_WAIT });
+    histTimer = setTimeout(saveHistBest, HIST_WAIT);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { updateWake(); pump(); recordOpen(); }
+  });
+
+  function renderHistBtn() { $('btnHist').textContent = `Historique GPS (${hist.length})`; }
+  function histFiltered() {
+    const v = $('histRange').value;
+    if (v === 'all') return hist.slice();
+    const from = Date.now() - (+v) * 86400000;
+    return hist.filter(e => e[0] >= from);
+  }
+  function haversine(a, b) {
+    const R = 6371, r = x => x * Math.PI / 180, dLa = r(b[1] - a[1]), dLo = r(b[2] - a[2]);
+    const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a[1])) * Math.cos(r(b[1])) * Math.sin(dLo / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function totalKm(pts) { let d = 0; for (let i = 1; i < pts.length; i++) d += haversine(pts[i - 1], pts[i]); return d; }
+  function dirUrl(pts) {
+    if (!pts.length) return '#';
+    if (pts.length === 1) return gmap(pts[0][1], pts[0][2]);
+    const n = Math.min(10, pts.length), pick = [];
+    for (let i = 0; i < n; i++) pick.push(pts[Math.round(i * (pts.length - 1) / (n - 1))]);
+    return 'https://www.google.com/maps/dir/' + pick.map(e => `${e[1]},${e[2]}`).join('/');
+  }
+  function drawTrace(pts) {
+    const svg = $('trace'), W = 320, H = 200, P = 16;
+    if (!pts.length) { svg.innerHTML = `<text x="160" y="104" text-anchor="middle" fill="#a1a1aa" font-size="13">Aucune position sur cette période</text>`; return; }
+    const lat0 = pts.reduce((s, e) => s + e[1], 0) / pts.length, kx = Math.cos(lat0 * Math.PI / 180);
+    const xs = pts.map(e => e[2] * kx), ys = pts.map(e => -e[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const span = Math.max(maxX - minX, maxY - minY, 0.0005);
+    const s = Math.min((W - 2 * P) / Math.max(maxX - minX, span * 0.3), (H - 2 * P) / Math.max(maxY - minY, span * 0.3));
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const X = x => (W / 2 + (x - cx) * s).toFixed(1), Y = y => (H / 2 + (y - cy) * s).toFixed(1);
+    const line = pts.map((e, i) => `${X(xs[i])},${Y(ys[i])}`).join(' ');
+    const dots = pts.map((e, i) => {
+      const last = i === pts.length - 1, first = i === 0, col = last ? '#ef4444' : first ? '#22c55e' : '#93c5fd';
+      if (e[4] === 's') return `<rect x="${X(xs[i]) - 5}" y="${Y(ys[i]) - 5}" width="10" height="10" transform="rotate(45 ${X(xs[i])} ${Y(ys[i])})" fill="#f87171" stroke="#fff" stroke-width="1.5"/>`;
+      return `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="${last || first ? 6 : 3.5}" fill="${col}" stroke="${last || first ? '#fff' : 'none'}" stroke-width="1.5"/>`;
+    }).join('');
+    const km = span * 111.32; const sc = km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
+    svg.innerHTML = `<polyline points="${line}" fill="none" stroke="#60a5fa" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/>${dots}
+      <text x="${W - 8}" y="${H - 8}" text-anchor="end" fill="#a1a1aa" font-size="11">emprise ≈ ${sc}</text>`;
+  }
+  function renderHist() {
+    const pts = histFiltered();
+    $('hsN').textContent = pts.length;
+    const km = totalKm(pts); $('hsKm').textContent = km < 10 ? km.toFixed(1) : Math.round(km);
+    $('hsDays').textContent = new Set(pts.map(e => new Date(e[0]).toDateString())).size;
+    drawTrace(pts);
+    $('hMap').href = dirUrl(pts);
+    const box = $('histDiscord'); box.innerHTML = '';
+    hooks.forEach(h => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn dc full'; b.textContent = `Envoyer sur #${h.name} (avec fichier GPX)`;
+      b.onclick = () => { const p = histFiltered(); if (!p.length) return; enqueue(h, histSummary(p), { blob: new Blob([gpx(p)], { type: 'application/gpx+xml' }), fname: 'historique.gpx', label: 'historique' }); };
+      box.appendChild(b);
+    });
+    const list = pts.slice().reverse();
+    $('histList').innerHTML = list.slice(0, histShown).map(e =>
+      `<div class="hrow"><div class="d">${esc(fmtDay(e[0]))}<br><small>${e[1].toFixed(5)}, ${e[2].toFixed(5)} · ±${e[3]} m</small></div>
+       ${e[4] === 's' ? '<span class="s">SOS</span>' : ''}<a href="${gmap(e[1], e[2])}" target="_blank" rel="noopener">carte</a></div>`).join('')
+      || '<p class="hint">Rien à afficher.</p>';
+    $('hMore').classList.toggle('hidden', list.length <= histShown);
+  }
+  function histSummary(pts) {
+    const a = pts[0], z = pts[pts.length - 1], km = totalKm(pts);
+    return [`🗺️ Historique GPS : ${pts.length} position${pts.length > 1 ? 's' : ''} du ${fmtTime(a[0])} au ${fmtTime(z[0])} (≈ ${km.toFixed(1)} km)`,
+      `Dernière position : ${gmap(z[1], z[2])} (±${z[3]} m, ${fmtTime(z[0])})`,
+      pts.length > 1 ? `Trajet : ${dirUrl(pts)}` : ''].filter(Boolean).join('\n');
+  }
+  function gpx(pts) {
+    const t = pts.map(e => `<trkpt lat="${e[1]}" lon="${e[2]}"><time>${new Date(e[0]).toISOString()}</time><desc>±${e[3]} m${e[4] === 's' ? ' · SOS' : ''}</desc></trkpt>`).join('\n');
+    const w = pts.filter(e => e[4] === 's').map(e => `<wpt lat="${e[1]}" lon="${e[2]}"><time>${new Date(e[0]).toISOString()}</time><name>SOS</name></wpt>`).join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="SOS Position" xmlns="http://www.topografix.com/GPX/1/1">\n${w}\n<trk><name>Historique SOS Position</name><trkseg>\n${t}\n</trkseg></trk>\n</gpx>\n`;
+  }
+  const csv = pts => 'date,latitude,longitude,precision_m,source\n' + pts.map(e => `${new Date(e[0]).toISOString()},${e[1]},${e[2]},${e[3]},${e[4] === 's' ? 'sos' : 'ouverture'}`).join('\n') + '\n';
+
+  $('btnHist').onclick = () => {
+    const p = $('histPanel'), open = p.style.display !== 'block';
+    p.style.display = open ? 'block' : 'none';
+    if (open) { histShown = 50; renderHist(); }
+  };
+  $('histRange').onchange = () => { histShown = 50; renderHist(); };
+  $('hMore').onclick = () => { histShown += 100; renderHist(); };
+  $('hCopy').onclick = () => { const p = histFiltered(); if (p.length) copy(histSummary(p)); };
+  $('hShare').onclick = () => {
+    const p = histFiltered(); if (!p.length) return;
+    const file = new File([csv(p)], 'historique-gps.csv', { type: 'text/csv' });
+    shareFiles([file], histSummary(p), 'hpv', 'menu Partager (résumé + fichier CSV)');
+  };
+  $('hGpx').onclick = () => {
+    const p = histFiltered(); if (!p.length) return;
+    const text = gpx(p);
+    if (PREVIEW) return showPv('hpv', 'fichier historique.gpx (début)', text.slice(0, 900) + (text.length > 900 ? '\n…' : ''), null);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/gpx+xml' }));
+    a.download = `historique-gps-${new Date().toISOString().slice(0, 10)}.gpx`; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  };
+  let clearArmed = null;
+  $('hClear').onclick = () => {
+    if (!clearArmed) {
+      $('hClear').textContent = 'Confirmer : tout effacer';
+      clearArmed = setTimeout(() => { clearArmed = null; $('hClear').textContent = 'Effacer'; }, 4000);
+      return;
+    }
+    clearTimeout(clearArmed); clearArmed = null; $('hClear').textContent = 'Effacer';
+    hist = []; store.set('hist', hist); renderHistBtn(); renderHist(); say('Historique effacé.', 'ok');
+  };
+
+  // ---------- géolocalisation SOS ----------
+  const wrap = (p, cached) => ({ coords: { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }, timestamp: p.timestamp, cached });
+  function showResult(final) {
+    const f = fix();
+    $('result').style.display = 'block';
+    $('coords').textContent = `${f.lat}, ${f.lon}`;
+    $('meta').textContent = `Précision ±${f.acc} m · ${f.t}${best.cached ? ' · position récente en mémoire' : ''}`;
+    $('maplink').href = f.url;
+    if (final) say(f.acc <= 50 ? `Position prête (±${f.acc} m).` : `Position approximative (±${f.acc} m). Sors à découvert si tu peux.`, f.acc <= 50 ? 'ok' : 'warn');
+    else say(`Tu peux déjà envoyer · amélioration en cours (±${f.acc} m)…`, 'warn');
+  }
+  function autoSend(force) {
+    if (!best || sent || best.cached) return;
+    if (best.coords.accuracy > SEND_ACC && !force) return;
+    sent = { acc: best.coords.accuracy };
+    autoHooks().forEach(h => sendTo(h));
+  }
+  function maybeUpdate() {
+    if (!sent || !best || best.cached) return;
+    const a = best.coords.accuracy;
+    if (a < sent.acc / 2 && sent.acc - a >= 15) { sent.acc = a; autoHooks().forEach(h => enqueue(h, updateMessage(), { label: 'position précisée' })); }
+  }
+  function stop() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    clearTimeout(gpsTimer); clearTimeout(sendTimer); watchId = null; gpsTimer = sendTimer = null;
+    $('sos').classList.remove('busy'); updateWake();
+  }
+  function finish() {
+    const wasRunning = watchId !== null; stop();
+    if (!best) return fallbackLast('Aucune position GPS obtenue.');
+    showResult(true);
+    if (best.cached) return say('Pas de nouveau signal GPS. Position d\'il y a moins de 2 min affichée, non envoyée automatiquement.', 'warn');
+    store.set('last', { lat: best.coords.latitude, lon: best.coords.longitude, acc: best.coords.accuracy, ts: best.timestamp });
+    addHist(best, 's'); $('histNote').textContent = 'Position SOS ajoutée à l\'historique.';
+    if (wasRunning) { if (!sent) autoSend(true); else maybeUpdate(); }
+  }
+  function fallbackLast(reason) {
+    const last = store.get('last', null);
+    if (last) {
+      best = { coords: { latitude: last.lat, longitude: last.lon, accuracy: last.acc }, timestamp: last.ts, cached: true };
+      showResult(true);
+      say(`${reason} Dernière position connue (${fmtTime(last.ts)}), peut-être ancienne. Rien n'a été envoyé automatiquement.`, 'err');
+    } else say(`${reason} Appelle le 190/192/193 : ta position leur parvient automatiquement.`, 'err');
+  }
+  function onPos(p) {
+    if (watchId === null) return;
+    if (!best || best.cached || p.coords.accuracy < best.coords.accuracy || p.timestamp - best.timestamp > 60000) best = wrap(p, false);
+    showResult(false);
+    autoSend(false);
+    if (best.coords.accuracy <= TARGET_ACC) finish();
+  }
+  function onErr(e) {
+    if (e.code !== 1) { if (!best) say('Signal GPS faible, recherche en cours…', 'warn'); return; }
+    stop();
+    fallbackLast('Localisation refusée. Autorise-la dans les réglages du téléphone (iPhone : Réglages > Confidentialité > Service de localisation > Safari).');
+  }
+  function startLocate() {
+    if (!('geolocation' in navigator)) return say('Ce navigateur ne gère pas la géolocalisation.', 'err');
+    if (watchId !== null) return;
+    stopHistWatch(); $('histNote').textContent = '';
+    best = null; sent = null;
+    $('sos').classList.add('busy'); say('Recherche de la position GPS…');
+    watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: MAX_WAIT });
+    navigator.geolocation.getCurrentPosition(p => { if (!best && watchId !== null) { best = wrap(p, true); showResult(false); } }, () => {}, { enableHighAccuracy: false, maximumAge: 120000, timeout: 0 });
+    gpsTimer = setTimeout(finish, MAX_WAIT);
+    sendTimer = setTimeout(() => autoSend(true), SEND_AFTER);
+    updateWake();
+    if (navigator.getBattery) navigator.getBattery().then(b => { battery = Math.round(b.level * 100); }).catch(() => {});
+  }
+
+  if (PREVIEW) document.querySelectorAll('.call').forEach(a => a.onclick = e => {
+    e.preventDefault(); say(`Sur le téléphone : appel du ${a.querySelector('b').textContent}, ta position part automatiquement (AML).`, 'ok');
+  });
+
+  function renderAll() { renderContacts(); renderHooks(); renderSend(); if ($('histPanel').style.display === 'block') renderHist(); }
+  $('sos').onclick = startLocate;
+  renderAll(); renderNet(); renderHistBtn(); preconnect();
+  if (PREVIEW) { $('pvBanner').innerHTML = window.SOS_PREVIEW; $('pvBanner').classList.remove('hidden'); }
+  if (queue.length) {
+    log(`${queue.length} message(s) d'une session précédente à renvoyer`, 'wait');
+    queue.forEach(q => { q.line = log(`#${q.name} : ${q.label} en attente`, 'wait'); });
+    pump();
+  }
+  if (new URLSearchParams(location.search).get('sos') === '1' || store.get('sosOnOpen', false)) startLocate();
+  else recordOpen();
+
+  if (!PREVIEW && 'serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').then(reg => setTimeout(() => {
+      if (navigator.onLine && watchId === null && !queue.length && !isSlow()) reg.update().catch(() => {});
+    }, 60000)).catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
