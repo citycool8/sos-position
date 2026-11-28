@@ -198,6 +198,7 @@
       <summary>Ouverture et historique</summary>
       <label class="chk"><input type="checkbox" id="histOnOpen"> Enregistrer ma position à chaque ouverture</label>
       <label class="chk"><input type="checkbox" id="sosOnOpen"> Lancer l'alerte SOS dès l'ouverture</label>
+      <label class="chk"><input type="checkbox" id="photoOnOpen"> À chaque ouverture, prendre une photo des 2 caméras et l'envoyer avec ma position</label>
       <label>À chaque ouverture, envoyer ma position et tout l'historique (fichier GPX) dans :
         <select id="histHook"></select>
       </label>
@@ -300,6 +301,8 @@
   $('ping').onchange = () => store.set('ping', $('ping').checked);
   $('histOnOpen').onchange = () => store.set('histOnOpen', $('histOnOpen').checked);
   $('sosOnOpen').onchange = () => store.set('sosOnOpen', $('sosOnOpen').checked);
+  $('photoOnOpen').checked = store.get('photoOnOpen', true);
+  $('photoOnOpen').onchange = () => store.set('photoOnOpen', $('photoOnOpen').checked);
   if (!contacts.length && !hooks.length) $('setDiscord').open = true;
 
   function renderContacts() {
@@ -671,6 +674,34 @@
     else if (!PREVIEW) say(`Photo 2 caméras prête (${Math.round(blob.size / 1024)} Ko, prise ${shots.mode}).`, 'ok');
   };
 
+  // Photo automatique à l'ouverture : arrière + avant, envoyée avec la position dans le salon de l'historique.
+  async function autoOpenPhotos() {
+    const h = histHookObj();
+    if (!h || !store.get('photoOnOpen', true)) return;
+    if (!$('camOverlay').classList.contains('hidden')) return;
+    let shots = null;
+    camCancelled = false;
+    if (PREVIEW) { await sleep(800); shots = fakeShots(); }
+    else {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      $('camOverlay').classList.remove('hidden');
+      try { shots = await captureBoth(); }
+      catch (e) {
+        stopStreams(); $('camOverlay').classList.add('hidden');
+        say(e.name === 'NotAllowedError' ? 'Photo d\'ouverture : accès caméra refusé (Réglages > Safari > Appareil photo).' : 'Photo d\'ouverture : caméra indisponible.', 'warn');
+        return;
+      }
+      $('camOverlay').classList.add('hidden');
+      if (!shots || camCancelled) return;
+    }
+    const blob = await toJpeg(compose(shots.back, shots.front, 1024), 0.6);
+    const t0 = Date.now();
+    while (!openSent && Date.now() - t0 < 6000) await sleep(200); // attend la position (6 s max)
+    const pos = openPos ? `${gmap(openPos.coords.latitude.toFixed(5), openPos.coords.longitude.toFixed(5))} (±${Math.round(openPos.coords.accuracy)} m)` : 'position indisponible';
+    enqueue(h, `📷 Photos à l'ouverture${shots.front ? ' (arrière + avant)' : ' (arrière)'} · ${fmtTime(Date.now())} · ${pos}`,
+      { blob, label: 'photos d\'ouverture' });
+  }
+
   // ---------- historique GPS ----------
   // Entrée : [horodatage, lat, lon, précision m, source 'o' = ouverture | 's' = SOS]
   let hist = store.get('hist', []);
@@ -697,12 +728,12 @@
   // dans un petit message texte sauvegardé (il repart à l'ouverture suivante si l'appli est fermée trop tôt) ;
   // 2) le GPS continue jusqu'à ±50 m (ou 20 s) pour l'historique ; 3) l'historique complet (GPX) suit.
   const OPEN_SEND_ACC = 150, OPEN_SEND_AFTER = 5000;
-  let openSent = false, openTimer = null;
+  let openSent = false, openTimer = null, openPos = null;
   const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   function histHookObj() { const url = store.get('histHook', null); return hooks.find(x => x.url === url) || null; }
   function sendOpenPosition(p) {
     if (openSent) return;
-    openSent = true; clearTimeout(openTimer);
+    openSent = true; clearTimeout(openTimer); openPos = p;
     const h = histHookObj(); if (!h) return;
     const la = p ? p.coords.latitude.toFixed(5) : null, lo = p ? p.coords.longitude.toFixed(5) : null;
     const txt = p ? `📍 Appli ouverte · position : ${gmap(la, lo)} (±${Math.round(p.coords.accuracy)} m, ${fmtTime(p.timestamp)})`
@@ -731,7 +762,7 @@
   function recordOpen() {
     if (!store.get('histOnOpen', true) || !('geolocation' in navigator)) return;
     if (watchId !== null || histWatch !== null || Date.now() - lastOpenRec < RESUME_GAP) return;
-    lastOpenRec = Date.now(); histBest = null; openSent = false;
+    lastOpenRec = Date.now(); histBest = null; openSent = false; openPos = null;
     $('histNote').textContent = 'Localisation en cours…';
     histWatch = navigator.geolocation.watchPosition(p => {
       if (!histBest || p.coords.accuracy < histBest.coords.accuracy) histBest = p;
@@ -740,6 +771,7 @@
     }, e => { if (e.code === 1) { stopHistWatch(); clearTimeout(openTimer); $('histNote').textContent = 'Localisation refusée.'; sendOpenPosition(null); sendHistFile(); } },
     { enableHighAccuracy: true, maximumAge: 0, timeout: HIST_WAIT });
     histTimer = setTimeout(saveHistBest, HIST_WAIT);
+    autoOpenPhotos();
     openTimer = setTimeout(() => { if (!openSent && histBest) sendOpenPosition(histBest); }, OPEN_SEND_AFTER);
   }
   document.addEventListener('visibilitychange', () => {
@@ -925,7 +957,7 @@
     e.preventDefault(); say(`Sur le téléphone : appel du ${a.querySelector('b').textContent}, ta position part automatiquement (AML).`, 'ok');
   });
 
-  const APP_VERSION = 'v8';
+  const APP_VERSION = 'v9';
   $('ver').textContent = '· ' + APP_VERSION;
   function renderSetup() {
     const auto = hooks.filter(h => h.auto).map(h => '#' + h.name), man = hooks.filter(h => !h.auto).map(h => '#' + h.name);
