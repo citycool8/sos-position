@@ -78,6 +78,8 @@
   #trace { display:block; width:100%; height:200px; margin-top:12px; background:#111113; border-radius:10px; }
   .hrow { display:flex; gap:8px; align-items:baseline; padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; }
   .hrow .d { flex:1; } .hrow small { color:var(--mut); } .hrow .s { color:#fca5a5; font-weight:600; }
+  .fmsg { font-size:14px; margin:10px 2px 0; min-height:1.2em; }
+  .fmsg.ok { color:#4ade80; } .fmsg.err { color:#f87171; } .fmsg.wait { color:#fbbf24; }
   .hidden { display:none !important; }
   a { color:#93c5fd; }
 </style>
@@ -171,10 +173,11 @@
     <details id="setDiscord">
       <summary>Salons Discord</summary>
       <div id="hookList"></div>
-      <label>Nom du salon<input id="hName" placeholder="urgence-famille" autocomplete="off"></label>
+      <label>Nom du salon (facultatif)<input id="hName" placeholder="urgence-famille" autocomplete="off"></label>
       <label>URL du webhook<input id="hUrl" type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <label class="chk"><input type="checkbox" id="hAuto" checked> Envoyer automatiquement dès que la position est prête</label>
       <div class="grid"><button class="btn full" id="btnAddHook" type="button">Ajouter le salon</button></div>
+      <div id="hookMsg" class="fmsg" role="status" aria-live="polite"></div>
       <label class="chk"><input type="checkbox" id="ping"> Mentionner @everyone dans les alertes</label>
       <p class="hint">Pour obtenir l'URL dans Discord, ouvre les paramètres du salon > Intégrations > Webhooks > Nouveau webhook > Copier l'URL du webhook. Garde cette URL secrète : quiconque l'a peut écrire dans le salon.</p>
     </details>
@@ -184,6 +187,7 @@
       <label>Nom<input id="cName" placeholder="Maman" autocomplete="off"></label>
       <label>Numéro au format international<input id="cNum" type="tel" placeholder="+33 6 12 34 56 78" autocomplete="off"></label>
       <div class="grid"><button class="btn full" id="btnAdd" type="button">Ajouter le contact</button></div>
+      <div id="contactMsg" class="fmsg" role="status" aria-live="polite"></div>
     </details>
     <details>
       <summary>Ouverture et historique</summary>
@@ -220,7 +224,7 @@
   const SEND_ACC = 50, SEND_AFTER = 10000, TARGET_ACC = 25, MAX_WAIT = 30000;
   const TEXT_TIMEOUT = 15000, FILE_TIMEOUT = 90000;
   const HIST_MAX = 5000, HIST_ACC = 50, HIST_WAIT = 20000, RESUME_GAP = 120000;
-  const HOOK_RE = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+\/?$/;
+  const HOOK_FIND = /https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+(?:\?thread_id=\d+)?/;
   const $ = id => document.getElementById(id);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -247,6 +251,7 @@
     const d = document.createElement('div'); d.className = cls || ''; d.textContent = `${now()} · ${txt}`;
     $('log').prepend(d); return d;
   }
+  function fmsg(id, txt, cls) { const e = $(id); e.textContent = txt; e.className = 'fmsg ' + (cls || ''); }
   function setLine(line, txt, cls) { line.className = cls; line.textContent = `${now()} · ${txt}`; }
 
   // ---------- réseau ----------
@@ -312,17 +317,25 @@
   }
   $('btnAdd').onclick = () => {
     const name = $('cName').value.trim(), num = cleanNum($('cNum').value);
-    if (!name || num.length < 8) return say('Nom et numéro requis (ex. +33612345678).', 'err');
-    if (!num.startsWith('+')) return say('Mets l\'indicatif pays : +33 pour la France, +55 pour le Brésil.', 'err');
+    if (!name || num.length < 8) return fmsg('contactMsg', 'Nom et numéro requis (ex. +33612345678).', 'err');
+    if (!num.startsWith('+')) return fmsg('contactMsg', 'Mets l\'indicatif pays : +33 pour la France, +55 pour le Brésil.', 'err');
+    if (contacts.some(c => c.num === num)) return fmsg('contactMsg', 'Ce numéro est déjà enregistré.', 'err');
     contacts.push({ name, num }); store.set('contacts', contacts);
-    $('cName').value = ''; $('cNum').value = ''; renderAll(); say('Contact ajouté.', 'ok');
+    $('cName').value = ''; $('cNum').value = ''; renderAll(); fmsg('contactMsg', `${name} ajouté(e) ✓`, 'ok');
   };
   $('btnAddHook').onclick = () => {
-    const name = $('hName').value.trim().replace(/^#/, ''), url = $('hUrl').value.trim();
-    if (!name) return say('Donne un nom au salon.', 'err');
-    if (!HOOK_RE.test(url)) return say('URL de webhook invalide. Elle doit commencer par https://discord.com/api/webhooks/', 'err');
-    hooks.push({ name, url: url.replace(/\/$/, ''), auto: $('hAuto').checked }); store.set('hooks', hooks);
-    $('hName').value = ''; $('hUrl').value = ''; renderAll(); preconnect(); say('Salon ajouté. Appuie sur « Tester » pour vérifier.', 'ok');
+    const raw = $('hUrl').value, m = raw.match(HOOK_FIND);
+    if (!m) {
+      if (/discord(?:app)?\.com\/channels\//.test(raw)) return fmsg('hookMsg', 'Ça, c\'est le lien du salon, pas celui du webhook. Dans Discord : paramètres du salon > Intégrations > Webhooks > ton webhook > « Copier l\'URL du webhook ».', 'err');
+      return fmsg('hookMsg', raw.trim() ? 'Ce n\'est pas une URL de webhook Discord : elle doit commencer par https://discord.com/api/webhooks/' : 'Colle d\'abord l\'URL du webhook.', 'err');
+    }
+    const url = m[0];
+    if (hooks.some(h => h.url === url)) return fmsg('hookMsg', 'Ce webhook est déjà dans la liste.', 'err');
+    const name = $('hName').value.trim().replace(/^#/, '') || `salon-${hooks.length + 1}`;
+    const h = { name, url, auto: $('hAuto').checked };
+    hooks.push(h); store.set('hooks', hooks);
+    $('hName').value = ''; $('hUrl').value = ''; renderAll(); preconnect();
+    testHook(h, true);
   };
 
   // ---------- messages ----------
@@ -418,18 +431,24 @@
   }
   window.addEventListener('online', () => { queue.forEach(q => { q.waitUntil = 0; }); pump(); });
 
-  async function testHook(h) {
-    if (PREVIEW) { await sleep(400); return say(`Aperçu : un message de test partirait dans #${h.name}.`, 'ok'); }
-    say(`Test de #${h.name}…`);
+  async function testHook(h, added) {
+    const pre = added ? `#${h.name} ajouté. ` : '';
+    const say = (t, c) => fmsg('hookMsg', pre + t, c);
+    if (PREVIEW) { say('Test en cours…', 'wait'); await sleep(400); return say(`Aperçu : un message de test partirait dans #${h.name} ✓`, 'ok'); }
+    say(`Test de #${h.name} en cours…`, 'wait');
     const fd = new FormData();
     fd.append('payload_json', JSON.stringify({ content: '✅ Test SOS Position : ce salon est bien configuré (pas une urgence).', username: 'SOS Position' }));
     const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), TEXT_TIMEOUT), t0 = performance.now();
     try {
       const r = await fetch(h.url, { method: 'POST', body: fd, signal: ctrl.signal });
       const ms = Math.round(performance.now() - t0);
-      if (r.ok) say(`Test envoyé dans #${h.name} en ${(ms / 1000).toFixed(1)} s. Vérifie sur Discord.`, 'ok');
-      else say(r.status === 404 || r.status === 401 ? 'Webhook supprimé ou invalide.' : `Discord répond ${r.status}.`, 'err');
-    } catch { say('Échec du test : pas de réseau, ou Discord bloque l\'envoi depuis le navigateur.', 'err'); }
+      if (r.ok) say(`Test réussi en ${(ms / 1000).toFixed(1)} s ✓ Un message de test est arrivé dans #${h.name}.`, 'ok');
+      else if (r.status === 404 || r.status === 401) {
+        if (added) { hooks = hooks.filter(x => x !== h); store.set('hooks', hooks); renderAll(); }
+        fmsg('hookMsg', `Discord ne reconnaît pas ce webhook (supprimé, ou URL incomplète)${added ? ' : il n\'a pas été ajouté' : ''}. Recopie l'URL depuis Discord.`, 'err');
+      }
+      else say(`Discord répond ${r.status}. Réessaie dans un instant.`, 'err');
+    } catch { say('Test impossible : pas de connexion internet. Réessaie avec « Tester ».', 'err'); }
     finally { clearTimeout(to); }
   }
 
