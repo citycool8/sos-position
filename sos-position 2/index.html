@@ -384,6 +384,7 @@
     item.line = log(`#${h.name} : ${item.label} en file…`, 'wait');
     queue.push(item); if (!item.blob) persist();
     pump();
+    return item;
   }
   function sendTo(h, withPhoto = true) {
     enqueue(h, fullMessage(), { ping: store.get('ping', false), label: 'alerte' });
@@ -429,7 +430,7 @@
       post(item).then(r => {
         item.inflight = false;
         if (r === 'retry') { item.tries++; item.waitUntil = Date.now() + Math.min(30000, 2000 * 2 ** (item.tries - 1)); }
-        else { queue.splice(queue.indexOf(item), 1); persist(); }
+        else { queue.splice(queue.indexOf(item), 1); persist(); if (r === 'ok' && item.onOk) item.onOk(); }
         pump();
       });
     }
@@ -692,39 +693,54 @@
     if (histWatch !== null) navigator.geolocation.clearWatch(histWatch);
     clearTimeout(histTimer); histWatch = null; histTimer = null;
   }
-  function saveHistBest() {
-    stopHistWatch();
-    if (!histBest) { $('histNote').textContent = 'Position non enregistrée (pas de signal GPS).'; sendHistToDiscord(null); return; }
-    const e = addHist(histBest, 'o'); histBest = null;
-    $('histNote').textContent = `Position enregistrée dans l'historique (±${e[3]} m).`;
-    sendHistToDiscord(e);
-  }
-  // Un seul message par ouverture : position du moment + résumé de tout l'historique + fichier GPX complet.
+  // À l'ouverture : 1) la position part dès le premier relevé correct (≤ 150 m) ou au bout de 5 s,
+  // dans un petit message texte sauvegardé (il repart à l'ouverture suivante si l'appli est fermée trop tôt) ;
+  // 2) le GPS continue jusqu'à ±50 m (ou 20 s) pour l'historique ; 3) l'historique complet (GPX) suit.
+  const OPEN_SEND_ACC = 150, OPEN_SEND_AFTER = 5000;
+  let openSent = false, openTimer = null;
   const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   function histHookObj() { const url = store.get('histHook', null); return hooks.find(x => x.url === url) || null; }
-  function sendHistToDiscord(e) {
+  function sendOpenPosition(p) {
+    if (openSent) return;
+    openSent = true; clearTimeout(openTimer);
+    const h = histHookObj(); if (!h) return;
+    const la = p ? p.coords.latitude.toFixed(5) : null, lo = p ? p.coords.longitude.toFixed(5) : null;
+    const txt = p ? `📍 Appli ouverte · position : ${gmap(la, lo)} (±${Math.round(p.coords.accuracy)} m, ${fmtTime(p.timestamp)})`
+                  : '📍 Appli ouverte · position indisponible (pas de signal GPS ou localisation refusée)';
+    $('histNote').textContent = `Envoi de ta position dans #${h.name}…`;
+    const it = enqueue(h, txt, { label: 'position' });
+    it.onOk = () => { $('histNote').textContent = `Position envoyée dans #${h.name} ✓`; };
+  }
+  function sendHistFile() {
     const h = histHookObj();
     if (!h || !hist.length) return;
     const a = hist[0], z = hist[hist.length - 1];
-    const head = e ? `📍 Appli ouverte · position : ${gmap(e[1], e[2])} (±${e[3]} m, ${fmtTime(e[0])})`
-                   : '📍 Appli ouverte · position du moment indisponible (pas de signal GPS)';
     const sum = [`🗺️ Historique complet : ${hist.length} position${hist.length > 1 ? 's' : ''} du ${fmtTime(a[0])} au ${fmtTime(z[0])} (≈ ${totalKm(hist).toFixed(1)} km)`,
+      `Dernière position enregistrée : ${gmap(z[1], z[2])} (±${z[3]} m)`,
       hist.length > 1 ? `Trajet récent : ${dirUrl(hist.slice(-10))}` : '',
       '📎 Fichier GPX joint : tout l\'historique (s\'ouvre dans Google Earth, Organic Maps…)'].filter(Boolean).join('\n');
-    enqueue(h, head + '\n' + sum, { blob: new Blob([gpx(hist)], { type: 'application/gpx+xml' }),
-      fname: `historique-gps-${localDate()}.gpx`, label: 'historique' });
+    enqueue(h, sum, { blob: new Blob([gpx(hist)], { type: 'application/gpx+xml' }), fname: `historique-gps-${localDate()}.gpx`, label: 'historique (GPX)' });
+  }
+  function saveHistBest() {
+    stopHistWatch(); clearTimeout(openTimer);
+    if (!histBest) { sendOpenPosition(null); sendHistFile(); if (!histHookObj()) $('histNote').textContent = 'Position non enregistrée (pas de signal GPS).'; return; }
+    sendOpenPosition(histBest);
+    addHist(histBest, 'o'); histBest = null;
+    sendHistFile();
   }
   function recordOpen() {
     if (!store.get('histOnOpen', true) || !('geolocation' in navigator)) return;
     if (watchId !== null || histWatch !== null || Date.now() - lastOpenRec < RESUME_GAP) return;
-    lastOpenRec = Date.now(); histBest = null;
-    $('histNote').textContent = 'Enregistrement de ta position…';
+    lastOpenRec = Date.now(); histBest = null; openSent = false;
+    $('histNote').textContent = 'Localisation en cours…';
     histWatch = navigator.geolocation.watchPosition(p => {
       if (!histBest || p.coords.accuracy < histBest.coords.accuracy) histBest = p;
+      if (!openSent && histBest.coords.accuracy <= OPEN_SEND_ACC) sendOpenPosition(histBest);
       if (histBest.coords.accuracy <= HIST_ACC) saveHistBest();
-    }, e => { if (e.code === 1) { stopHistWatch(); $('histNote').textContent = 'Historique : localisation refusée.'; sendHistToDiscord(null); } },
+    }, e => { if (e.code === 1) { stopHistWatch(); clearTimeout(openTimer); $('histNote').textContent = 'Localisation refusée.'; sendOpenPosition(null); sendHistFile(); } },
     { enableHighAccuracy: true, maximumAge: 0, timeout: HIST_WAIT });
     histTimer = setTimeout(saveHistBest, HIST_WAIT);
+    openTimer = setTimeout(() => { if (!openSent && histBest) sendOpenPosition(histBest); }, OPEN_SEND_AFTER);
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { updateWake(); pump(); recordOpen(); }
@@ -894,7 +910,7 @@
   function startLocate() {
     if (!('geolocation' in navigator)) return say('Ce navigateur ne gère pas la géolocalisation.', 'err');
     if (watchId !== null) return;
-    stopHistWatch(); $('histNote').textContent = '';
+    stopHistWatch(); clearTimeout(openTimer); $('histNote').textContent = '';
     best = null; sent = null;
     $('sos').classList.add('busy'); say('Recherche de la position GPS…');
     watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: MAX_WAIT });
@@ -909,7 +925,7 @@
     e.preventDefault(); say(`Sur le téléphone : appel du ${a.querySelector('b').textContent}, ta position part automatiquement (AML).`, 'ok');
   });
 
-  const APP_VERSION = 'v7';
+  const APP_VERSION = 'v8';
   $('ver').textContent = '· ' + APP_VERSION;
   function renderSetup() {
     const auto = hooks.filter(h => h.auto).map(h => '#' + h.name), man = hooks.filter(h => !h.auto).map(h => '#' + h.name);
