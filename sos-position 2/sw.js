@@ -1,6 +1,6 @@
 // Cache hors ligne : l'appli s'ouvre instantanément, sans aucune donnée mobile consommée.
 // Pour publier une mise à jour, change le numéro de version ci-dessous.
-const CACHE = 'sos-position-v9';
+const CACHE = 'sos-position-v10';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

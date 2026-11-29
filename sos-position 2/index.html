@@ -19,13 +19,15 @@
   main { max-width:520px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
   h1 { font-size:18px; margin:0 0 14px; color:var(--mut); font-weight:600; }
   h2 { font-size:15px; margin:0 0 4px; }
-  #sos { position:relative; display:block; width:100%; aspect-ratio:1/1; max-height:50vh; border:none; border-radius:50%; background:radial-gradient(circle at 50% 40%, var(--red2), var(--red) 70%); color:#fff; font-size:30px; font-weight:800; box-shadow:0 0 0 10px #b91c1c33, 0 10px 40px #0008; cursor:pointer; }
-  #sos:active { transform:scale(.98); }
-  #sos small { display:block; font-size:15px; font-weight:500; opacity:.9; margin-top:6px; }
-  #sos::after { content:''; position:absolute; inset:-10px; border-radius:50%; border:6px solid #dc262680; opacity:0; pointer-events:none; }
-  #sos.busy::after { animation:ring 1.2s ease-out infinite; }
-  @keyframes ring { from { transform:scale(.96); opacity:.9; } to { transform:scale(1.08); opacity:0; } }
-  @media (prefers-reduced-motion: reduce) { #sos.busy::after { animation:none; opacity:.6; } }
+  /* Bouton d'alerte discret : sombre, neutre, sans animation ; un simple appui suffit. */
+  #sos { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:64px; padding:12px; border-radius:14px; border:1px solid #34343a; background:#1d1d21; color:#d4d4d8; font-size:18px; font-weight:600; cursor:pointer; }
+  #sos:active { background:#26262b; }
+  #sos small { font-size:13px; font-weight:500; opacity:.55; }
+  #sos.busy { opacity:.75; }
+  #sos:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  #trackBar { border-color:#3f3f46; }
+  #trackBar .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#f87171; margin-right:6px; vertical-align:middle; }
+  #camShield { position:absolute; inset:0; background:#000; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:14px; }
   #status { font-size:15px; color:var(--mut); margin-top:14px; text-align:center; min-height:1.4em; }
   #status.ok { color:#4ade80; } #status.warn { color:#fbbf24; } #status.err { color:#f87171; }
@@ -91,8 +93,15 @@
   <h1>SOS Position <span id="ver" style="font-weight:500;opacity:.7"></span></h1>
   <div id="pvBanner" class="card hidden" style="margin:0 0 14px;border-color:#a16207;background:#2a1f05;color:#fde68a;font-size:14px"></div>
 
-  <button id="sos" type="button">SOS<small>Localiser et envoyer</small></button>
+  <button id="sos" type="button">Envoyer <small>ma position</small></button>
   <div id="status" role="status" aria-live="polite"></div>
+  <section id="trackBar" class="card hidden">
+    <div style="font-size:15px"><span class="dot"></span><b>Suivi en direct actif</b></div>
+    <div class="hint" style="margin-top:4px">Ta position part chaque minute si tu bouges, sinon toutes les 5 min. Garde l'appli ouverte, écran allumé.</div>
+    <div class="hint" id="trackInfo" style="margin-top:4px"></div>
+    <div class="grid"><button class="btn full" id="btnTrackStop" type="button">Arrêter le suivi</button></div>
+  </section>
+  <div class="grid hidden" id="okRow"><button class="btn full" id="btnOk" type="button">Envoyer « Je vais bien »</button></div>
   <div id="net"></div>
   <div id="histNote"></div>
   <button type="button" id="setupLine" class="setup"></button>
@@ -222,6 +231,7 @@
 <div id="camOverlay" class="hidden" role="dialog" aria-label="Prise de photo">
   <video id="vBack" playsinline muted autoplay></video>
   <video id="vFront" playsinline muted autoplay class="hidden"></video>
+  <div id="camShield" class="hidden"></div>
   <div id="camLabel">Caméra arrière…</div>
   <button class="btn" id="camCancel" type="button">Annuler</button>
 </div>
@@ -244,6 +254,7 @@
   };
   let contacts = store.get('contacts', []);
   let hooks = store.get('hooks', []);
+  let track = null; // suivi en direct (déclaré tôt : utilisé par updateWake)
   let best = null, watchId = null, gpsTimer = null, sendTimer = null, battery = null, photo = null, sent = null, wake = null;
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -284,7 +295,7 @@
   // ---------- écran allumé pendant localisation et envois ----------
   async function updateWake() {
     if (!('wakeLock' in navigator)) return;
-    const need = watchId !== null || (queue.length > 0 && navigator.onLine);
+    const need = watchId !== null || track !== null || (queue.length > 0 && navigator.onLine);
     if (need && !wake && document.visibilityState === 'visible') {
       try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch {}
     } else if (!need && wake) { try { await wake.release(); } catch {} wake = null; }
@@ -564,7 +575,7 @@
   // iPhone (Safari n'autorise qu'une caméra à la fois) ou échec : arrière puis avant, enchaînés automatiquement.
   let camCancelled = false, liveStreams = [];
   const stopStreams = () => { liveStreams.forEach(s => s.getTracks().forEach(t => t.stop())); liveStreams = []; $('vBack').srcObject = null; $('vFront').srcObject = null; };
-  $('camCancel').onclick = () => { camCancelled = true; stopStreams(); $('camOverlay').classList.add('hidden'); say('Photo annulée.'); };
+  $('camCancel').onclick = () => { camCancelled = true; stopStreams(); $('camOverlay').classList.add('hidden'); $('camShield').classList.add('hidden'); say('Photo annulée.'); };
   async function openCam(facing) {
     const s = await navigator.mediaDevices.getUserMedia({ audio: false,
       video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 960 } } });
@@ -684,14 +695,15 @@
     if (PREVIEW) { await sleep(800); shots = fakeShots(); }
     else {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      $('camShield').classList.remove('hidden'); // l'image de la caméra reste masquée par un écran noir
       $('camOverlay').classList.remove('hidden');
       try { shots = await captureBoth(); }
       catch (e) {
-        stopStreams(); $('camOverlay').classList.add('hidden');
+        stopStreams(); $('camOverlay').classList.add('hidden'); $('camShield').classList.add('hidden');
         say(e.name === 'NotAllowedError' ? 'Photo d\'ouverture : accès caméra refusé (Réglages > Safari > Appareil photo).' : 'Photo d\'ouverture : caméra indisponible.', 'warn');
         return;
       }
-      $('camOverlay').classList.add('hidden');
+      $('camOverlay').classList.add('hidden'); $('camShield').classList.add('hidden');
       if (!shots || camCancelled) return;
     }
     const blob = await toJpeg(compose(shots.back, shots.front, 1024), 0.6);
@@ -761,7 +773,7 @@
   }
   function recordOpen() {
     if (!store.get('histOnOpen', true) || !('geolocation' in navigator)) return;
-    if (watchId !== null || histWatch !== null || Date.now() - lastOpenRec < RESUME_GAP) return;
+    if (watchId !== null || track !== null || histWatch !== null || Date.now() - lastOpenRec < RESUME_GAP) return;
     lastOpenRec = Date.now(); histBest = null; openSent = false; openPos = null;
     $('histNote').textContent = 'Localisation en cours…';
     histWatch = navigator.geolocation.watchPosition(p => {
@@ -910,6 +922,49 @@
     clearTimeout(gpsTimer); clearTimeout(sendTimer); watchId = null; gpsTimer = sendTimer = null;
     $('sos').classList.remove('busy'); updateWake();
   }
+  // Suivi en direct après une alerte : position chaque minute si déplacement > 30 m, sinon toutes les 5 min.
+  const TRACK_EVERY = store.get('trackEveryMs', 60000), TRACK_MOVE = 30;
+  const fmtDist = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+  const meters = (la1, lo1, la2, lo2) => haversine([0, la1, lo1], [0, la2, lo2]) * 1000;
+  function startTracking() {
+    if (track || !autoHooks().length || !best || best.cached) return;
+    const la = best.coords.latitude, lo = best.coords.longitude;
+    track = { best: null, origin: { la, lo }, last: { la, lo }, lastAt: Date.now() };
+    track.watch = navigator.geolocation.watchPosition(p => { if (track) track.best = p; }, () => {}, { enableHighAccuracy: true, maximumAge: 0 });
+    track.timer = setInterval(trackTick, TRACK_EVERY);
+    $('trackBar').classList.remove('hidden');
+    $('trackInfo').textContent = `Démarré à ${hm(Date.now())}`;
+    updateWake();
+  }
+  function trackTick() {
+    if (!track || !track.best) return;
+    const p = track.best, la = p.coords.latitude, lo = p.coords.longitude, acc = Math.round(p.coords.accuracy);
+    const moved = meters(track.last.la, track.last.lo, la, lo), since = Date.now() - track.lastAt;
+    if (moved < TRACK_MOVE && since < TRACK_EVERY * 5 - 500) return;
+    const link = gmap(la.toFixed(5), lo.toFixed(5)), far = meters(track.origin.la, track.origin.lo, la, lo);
+    const txt = moved >= TRACK_MOVE
+      ? `📍 Suivi en direct · ${link} · ±${acc} m · ${hm(p.timestamp)} · à ${fmtDist(far)} du point d'alerte`
+      : `⏱️ Suivi en direct · toujours au même endroit · ${link} · ±${acc} m · ${hm(Date.now())}`;
+    autoHooks().forEach(h => enqueue(h, txt, { label: 'suivi' }));
+    track.last = { la, lo }; track.lastAt = Date.now();
+    if (moved >= TRACK_MOVE) addHist({ coords: { latitude: la, longitude: lo, accuracy: p.coords.accuracy }, timestamp: p.timestamp }, 't');
+    $('trackInfo').textContent = `Dernier envoi à ${hm(Date.now())} · à ${fmtDist(far)} du point d'alerte`;
+  }
+  function stopTracking() {
+    if (!track) return;
+    navigator.geolocation.clearWatch(track.watch); clearInterval(track.timer); track = null;
+    $('trackBar').classList.add('hidden');
+    autoHooks().forEach(h => enqueue(h, `⏹️ Suivi en direct arrêté · ${hm(Date.now())}`, { label: 'fin du suivi' }));
+    say('Suivi arrêté. Si tout va bien, préviens tes proches avec le bouton ci-dessous.', 'ok');
+    updateWake();
+  }
+  $('btnTrackStop').onclick = stopTracking;
+  $('btnOk').onclick = () => {
+    if (!autoHooks().length) return;
+    autoHooks().forEach(h => enqueue(h, `✅ Je vais bien · fausse alerte ou situation réglée · ${hm(Date.now())}`, { label: 'je vais bien' }));
+    $('okRow').classList.add('hidden'); say('Message « Je vais bien » envoyé.', 'ok');
+  };
+
   function finish() {
     const wasRunning = watchId !== null; stop();
     if (!best) return fallbackLast('Aucune position GPS obtenue.');
@@ -918,6 +973,7 @@
     store.set('last', { lat: best.coords.latitude, lon: best.coords.longitude, acc: best.coords.accuracy, ts: best.timestamp });
     addHist(best, 's'); $('histNote').textContent = 'Position SOS ajoutée à l\'historique.';
     if (wasRunning) { if (!sent) autoSend(true); else maybeUpdate(); }
+    if (wasRunning && sent) { startTracking(); $('okRow').classList.remove('hidden'); }
   }
   function fallbackLast(reason) {
     const last = store.get('last', null);
@@ -957,7 +1013,7 @@
     e.preventDefault(); say(`Sur le téléphone : appel du ${a.querySelector('b').textContent}, ta position part automatiquement (AML).`, 'ok');
   });
 
-  const APP_VERSION = 'v9';
+  const APP_VERSION = 'v10';
   $('ver').textContent = '· ' + APP_VERSION;
   function renderSetup() {
     const auto = hooks.filter(h => h.auto).map(h => '#' + h.name), man = hooks.filter(h => !h.auto).map(h => '#' + h.name);
@@ -998,7 +1054,7 @@
   if (!PREVIEW && 'serviceWorker' in navigator && location.protocol === 'https:') {
     const hadController = !!navigator.serviceWorker.controller;
     let reloading = false;
-    const busy = () => watchId !== null || !$('camOverlay').classList.contains('hidden') || queue.some(q => q.blob) || queue.some(q => q.inflight);
+    const busy = () => watchId !== null || track !== null || !$('camOverlay').classList.contains('hidden') || queue.some(q => q.blob) || queue.some(q => q.inflight);
     const tryReload = () => {
       if (reloading) return;
       if (busy()) return setTimeout(tryReload, 3000);
